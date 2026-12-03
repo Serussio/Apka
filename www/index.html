@@ -113,11 +113,14 @@ textarea{resize:vertical}
 <div id="ask" class="ov" hidden><div class="mbox small" role="alertdialog"><p id="askT" style="font-weight:700;font-size:18px;margin:0 0 8px"></p><div class="mfoot"><button class="btn ghost" data-act="askNo">Anuluj</button><button class="btn red" data-act="askYes" id="askY">Usuń</button></div></div></div>
 <div id="lb" class="ov lb" hidden data-act="lbClose"><img id="lbImg" alt="Zdjęcie"></div>
 <div id="toast" class="toast" hidden role="status"></div>
+<script>window.addEventListener('error',e=>{const b=document.getElementById('banner');if(b){b.textContent='Błąd aplikacji: '+(e.message||e.error)+' – wyślij ten komunikat do poprawki.';b.hidden=false}});window.addEventListener('unhandledrejection',e=>{const b=document.getElementById('banner');if(b){b.textContent='Błąd aplikacji: '+((e.reason&&e.reason.message)||e.reason);b.hidden=false}});</script>
+<script src="lib/capacitor.js"></script>
 <script>
 {
 const PDFJS='lib/pdf.min.js',PDFW='lib/pdf.worker.min.js',JSPDF='lib/jspdf.umd.min.js',JSZIP='lib/jszip.min.js';
 const Cap=window.Capacitor,NATIVE=!!(Cap&&Cap.isNativePlatform&&Cap.isNativePlatform());
-const FS=NATIVE?Cap.registerPlugin('Filesystem'):null,SH=NATIVE?Cap.registerPlugin('Share'):null,APP=NATIVE?Cap.registerPlugin('App'):null;
+const plug=n=>{if(!NATIVE)return null;try{return(Cap.Plugins&&Cap.Plugins[n])||(Cap.registerPlugin?Cap.registerPlugin(n):null)}catch(e){console.warn(e);return null}};
+const FS=plug('Filesystem'),SH=plug('Share'),APP=plug('App');
 const ST=[{k:'open',n:'Otwarta',c:'#e4002b'},{k:'prog',n:'W trakcie',c:'#e98a00'},{k:'check',n:'Do sprawdzenia',c:'#1f6fd1'},{k:'done',n:'Zamknięta',c:'#1a9b4b'}];
 const COLORS=['#e4002b','#1f6fd1','#1a9b4b','#e98a00','#7a3db8','#0d7680','#b5532a','#d63384','#5c6b00','#555555'];
 const TABS=[['uwagi','Uwagi'],['plany','Plany'],['firmy','Firmy'],['wizyty','Wizyty i protokoły'],['projekt','Projekt']];
