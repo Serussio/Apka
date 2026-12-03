@@ -1,0 +1,50 @@
+XAVIREPORT – jak zrobić z tego aplikację na Androida (APK)
+=========================================================
+
+APK zbuduje za darmo GitHub (serwis dla programistów). Robisz to raz,
+zajmuje ok. 10 minut. Najwygodniej na komputerze.
+
+1. ZAŁÓŻ KONTO
+   Wejdź na https://github.com i załóż darmowe konto (jeśli nie masz).
+
+2. UTWÓRZ REPOZYTORIUM (folder na pliki)
+   Kliknij "+" w prawym górnym rogu -> "New repository".
+   Nazwa: xavireport
+   Zaznacz "Private" (prywatne – tylko Ty je widzisz).
+   Kliknij "Create repository".
+
+3. WRZUĆ PLIKI
+   Rozpakuj ten ZIP na komputerze.
+   Na stronie nowego repozytorium kliknij link "uploading an existing file".
+   Zaznacz WSZYSTKO z rozpakowanego folderu (razem z folderem .github)
+   i przeciągnij do okna przeglądarki. Kliknij "Commit changes".
+
+   UWAGA (Mac): folder .github jest ukryty – pokaż go skrótem Cmd+Shift+kropka.
+   Jeśli folder .github się nie wgrał, zobacz "Plan B" na dole.
+
+4. POCZEKAJ NA BUDOWANIE
+   Wejdź w zakładkę "Actions" w repozytorium. Zobaczysz zadanie
+   "Zbuduj APK" – trwa ok. 5–8 minut. Zielony ptaszek = gotowe.
+
+5. POBIERZ APK NA TELEFON
+   Na telefonie zaloguj się na github.com, otwórz repozytorium
+   i po prawej "Releases" (Wydania) -> najnowsza wersja -> XaviReport.apk.
+   Otwórz pobrany plik. Android zapyta o zgodę na instalację z tego
+   źródła – zezwól. Jeśli Play Protect ostrzega, wybierz
+   "Więcej szczegółów" -> "Zainstaluj mimo to" (aplikacja nie jest ze sklepu).
+
+AKTUALIZACJE
+   Każda zmiana plików w repozytorium buduje nową wersję. Instalujesz ją
+   "na wierzch" – dane zostają (plik debug.keystore pilnuje, żeby podpis
+   się zgadzał – nie usuwaj go).
+
+DANE I KOPIA ZAPASOWA
+   Dane są tylko w telefonie. W zakładce Projekt -> "Zrób kopię (ZIP)"
+   i wyślij ją na Dysk Google lub maila. Odinstalowanie aplikacji
+   kasuje dane – wtedy przywracasz je z kopii.
+
+PLAN B – gdy folder .github się nie wgrał
+   W repozytorium: "Add file" -> "Create new file".
+   Jako nazwę wpisz dokładnie:  .github/workflows/build.yml
+   Wklej zawartość pliku build.yml z folderu .github/workflows
+   (otwórz go w Notatniku) i kliknij "Commit changes".

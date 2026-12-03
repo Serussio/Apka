@@ -1,0 +1,52 @@
+name: Zbuduj APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Instalacja
+        run: npm install
+
+      - name: Projekt Android
+        run: |
+          npx cap add android
+          cp -r android-res/* android/app/src/main/res/
+          npx cap sync android
+
+      - name: Stały klucz podpisu (aktualizacje bez utraty danych)
+        run: |
+          mkdir -p ~/.android
+          cp debug.keystore ~/.android/debug.keystore
+
+      - name: Budowanie APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ../XaviReport.apk
+
+      - name: Wydanie do pobrania
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ github.run_number }}
+          name: XaviReport – wersja ${{ github.run_number }}
+          body: Pobierz plik XaviReport.apk na telefon i zainstaluj.
+          files: XaviReport.apk

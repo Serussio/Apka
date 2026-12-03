@@ -1,0 +1,8 @@
+{
+  "appId": "pl.protokoly.budowa",
+  "appName": "XaviReport",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false
+  }
+}
