@@ -95,6 +95,7 @@ textarea{resize:vertical}
 .chk input{width:20px;height:20px;accent-color:var(--red)}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:8px;z-index:70;max-width:min(92vw,520px);font-weight:600;box-shadow:0 6px 24px #0004}
 .toast[hidden]{display:none}
+.sync{all:unset;cursor:pointer;font-size:13px;font-weight:700;padding:6px 10px;border-radius:20px;background:var(--pan);color:#1a9b4b;white-space:nowrap}.sync.warn{color:#b86e00}.sync.bad{color:var(--red)}
 .banner{background:#fff1c2;color:#4d3b00;padding:10px max(4vw,14px);font-size:14px}
 .banner[hidden]{display:none}
 .lb img{max-width:96vw;max-height:92dvh;border-radius:6px;display:block}
@@ -109,6 +110,7 @@ textarea{resize:vertical}
   <span class="brand"><i></i>XaviReport</span>
   <select id="psel" aria-label="Projekt"></select>
   <button class="btn ghost" data-act="newProj">+ Projekt</button>
+  <button class="sync" id="sync" data-act="syncNow" hidden></button>
 </header>
 <div id="banner" class="banner" hidden></div>
 <main id="app"><section class="band"><p class="sub">Ładowanie…</p></section></main>
@@ -118,6 +120,7 @@ textarea{resize:vertical}
 <div id="toast" class="toast" hidden role="status"></div>
 <script>window.addEventListener('error',e=>{const b=document.getElementById('banner');if(b){b.textContent='Błąd aplikacji: '+(e.message||e.error)+' – wyślij ten komunikat do poprawki.';b.hidden=false}});window.addEventListener('unhandledrejection',e=>{const b=document.getElementById('banner');if(b){b.textContent='Błąd aplikacji: '+((e.reason&&e.reason.message)||e.reason);b.hidden=false}});</script>
 <script src="lib/capacitor.js"></script>
+<script src="lib/supabase.js"></script>
 <script>
 {
 const PDFJS='lib/pdf.min.js',PDFW='lib/pdf.worker.min.js',JSPDF='lib/jspdf.umd.min.js',JSZIP='lib/jszip.min.js';
@@ -139,7 +142,6 @@ const dateOf=ts=>ts?dstr(new Date(ts)):'';
 const fmtD=s=>s?String(s).split('-').reverse().join('.'):'';
 const stOf=k=>ST.find(s=>s.k===k)||ST[0];
 const URLS={};
-const src=a=>URLS[a]||'';
 const upsert=(a,o)=>{const i=a.findIndex(x=>x.id===o.id);i<0?a.push(o):a[i]=o};
 const isLate=r=>r.due&&r.status!=='done'&&r.due<today();
 const opt=(v,l,cur)=>`<option value="${esc(v)}"${String(v)===String(cur??'')?' selected':''}>${esc(l)}</option>`;
@@ -169,19 +171,130 @@ const sortP=()=>S.projects.sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
 const putP=()=>IDB.put('kv','projects',clone(S.projects));
 const putR=pid=>IDB.put('kv','r:'+pid,clone(L.r[pid]||[]));
 const putV=pid=>IDB.put('kv','v:'+pid,clone(L.v[pid]||[]));
-async function W(fn){try{await fn();return true}catch(e){console.error(e);toast(/quota/i.test(e&&(e.name||e.message)||'')?'Brak miejsca w telefonie – usuń stare zdjęcia lub projekty.':'Nie zapisano zmian ('+(e&&(e.message||e.name))+')');return false}}
-async function saveProject(p){upsert(S.projects,p);sortP();await putP();render()}
-async function delProjectDoc(id){S.projects.splice(S.projects.findIndex(p=>p.id===id),1);delete L.r[id];delete L.v[id];await putP();await IDB.del('kv','r:'+id);await IDB.del('kv','v:'+id)}
-async function saveRemark(r){upsert(S.remarks,r);await putR(S.pid);render()}
-async function delRemark(id){S.remarks.splice(S.remarks.findIndex(r=>r.id===id),1);await putR(S.pid);render()}
-async function saveVisit(v){upsert(S.visits,v);await putV(S.pid);render()}
-async function delVisit(id){S.visits.splice(S.visits.findIndex(r=>r.id===id),1);await putV(S.pid);render()}
-async function up(blob){const id=uid();await IDB.put('blobs',id,blob);URLS[id]=URL.createObjectURL(blob);return id}
-function delAsset(id){if(!id)return;if(URLS[id]){URL.revokeObjectURL(URLS[id]);delete URLS[id]}IDB.del('blobs',id).catch(()=>{})}
+async function W(fn){try{await fn();return true}catch(e){console.error(e);toast(/quota/i.test(e&&(e.name||e.message)||'')?'Brak miejsca w pamięci – usuń stare zdjęcia lub projekty.':'Nie zapisano zmian ('+(e&&(e.message||e.name))+')');return false}}
+
+/* ---------- chmura (Supabase) ---------- */
+const CFG=window.XR_CFG||{url:'https://qsxlmflmcvrnozgockxh.supabase.co',key:'sb_publishable_A2Iki8gsinyTPV0goyyK6w_oXpH-kLd'};
+const SB=window.supabase&&/^https?:/.test(CFG.url)?window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:true,autoRefreshToken:true,storageKey:'xr-auth'}}):null;
+let USER=null,OUT={},UPQ={},CUR='',SEQ=Date.now(),kickT=null,rT=null;
+const SY={busy:false,again:false,err:''},FETCHING={},FAILED={};
+const PH='data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==';
+const path=id=>USER.id+'/'+id+'.jpg';
+const putOut=()=>IDB.put('kv','outbox',OUT),putUpq=()=>IDB.put('kv','upq',UPQ);
+function enq(k,id,pid,data,del){if(!SB)return;OUT[k+':'+id]={n:++SEQ,row:{id:k+':'+id,kind:k,project_id:pid,data:del?{}:clone(data),deleted:!!del}};putOut();kick()}
+function kick(ms=1200){clearTimeout(kickT);kickT=setTimeout(sync,ms)}
+function soonRender(){clearTimeout(rT);rT=setTimeout(()=>{if(G||PT.size){soonRender();return}render()},150)}
+async function saveProject(p){upsert(S.projects,p);sortP();await putP();enq('p',p.id,p.id,p);render()}
+async function delProjectDoc(id){S.projects.splice(S.projects.findIndex(p=>p.id===id),1);delete L.r[id];delete L.v[id];await putP();await IDB.del('kv','r:'+id);await IDB.del('kv','v:'+id);enq('p',id,id,null,true)}
+async function saveRemark(r){upsert(S.remarks,r);await putR(S.pid);enq('r',r.id,S.pid,r);render()}
+async function delRemark(id){S.remarks.splice(S.remarks.findIndex(r=>r.id===id),1);await putR(S.pid);enq('r',id,S.pid,null,true);render()}
+async function saveVisit(v){upsert(S.visits,v);await putV(S.pid);enq('v',v.id,S.pid,v);render()}
+async function delVisit(id){S.visits.splice(S.visits.findIndex(r=>r.id===id),1);await putV(S.pid);enq('v',id,S.pid,null,true);render()}
+async function up(blob){const id=uid();await IDB.put('blobs',id,blob);URLS[id]=URL.createObjectURL(blob);if(SB){UPQ[id]=1;await putUpq();kick()}return id}
+function delAsset(id){if(!id)return;if(URLS[id]){URL.revokeObjectURL(URLS[id]);delete URLS[id]}IDB.del('blobs',id).catch(()=>{});if(UPQ[id]){delete UPQ[id];putUpq()}else if(SB&&USER&&navigator.onLine!==false)SB.storage.from('pliki').remove([path(id)]).catch(()=>{})}
+function ensureBlob(id){
+  if(!id)return Promise.resolve('');if(URLS[id])return Promise.resolve(URLS[id]);if(FETCHING[id])return FETCHING[id];
+  return FETCHING[id]=(async()=>{try{let b=await IDB.get('blobs',id);
+    if(!b&&SB&&USER&&navigator.onLine!==false&&!(FAILED[id]>Date.now()-30000)){const r=await SB.storage.from('pliki').download(path(id));if(r.error)throw r.error;b=r.data;await IDB.put('blobs',id,b)}
+    if(b){URLS[id]=URL.createObjectURL(b);soonRender()}return URLS[id]||''}catch(e){console.warn(e);FAILED[id]=Date.now();return ''}finally{delete FETCHING[id]}})();
+}
+const src=a=>{if(URLS[a])return URLS[a];ensureBlob(a);return PH};
+function applyRow(row){
+  const k=row.kind,id=row.id.slice(2),pid=row.project_id,d=row.data||{};
+  if(k==='p'){const i=S.projects.findIndex(p=>p.id===id);
+    if(row.deleted){if(i<0)return false;S.projects.splice(i,1);delete L.r[id];delete L.v[id];IDB.del('kv','r:'+id);IDB.del('kv','v:'+id);if(S.pid===id){S.pid=null}return true}
+    const p={...d,id};if(i>=0&&JSON.stringify(S.projects[i])===JSON.stringify(p))return false;i<0?S.projects.push(p):S.projects[i]=p;sortP();return true}
+  if(!pid)return false;
+  const arr=k==='r'?(L.r[pid]||(L.r[pid]=[])):(L.v[pid]||(L.v[pid]=[])),i=arr.findIndex(x=>x.id===id);
+  if(row.deleted){if(i<0)return false;arr.splice(i,1);return true}
+  const o={...d,id};if(i>=0&&JSON.stringify(arr[i])===JSON.stringify(o))return false;i<0?arr.push(o):arr[i]=o;return true;
+}
+async function sync(){
+  if(!SB||!USER)return;if(SY.busy){SY.again=true;return}
+  if(navigator.onLine===false){syncUI();return}
+  SY.busy=true;syncUI();
+  try{
+    const ent=Object.entries(OUT);
+    if(ent.length){const snap=ent.map(([k,o])=>[k,o.n]);
+      for(let i=0;i<ent.length;i+=200){const{error}=await SB.from('docs').upsert(ent.slice(i,i+200).map(([,o])=>o.row));if(error)throw error}
+      for(const[k,n]of snap)if(OUT[k]&&OUT[k].n===n)delete OUT[k];await putOut()}
+    for(const id of Object.keys(UPQ)){const b=await IDB.get('blobs',id);
+      if(b){const{error}=await SB.storage.from('pliki').upload(path(id),b,{upsert:true,contentType:'image/jpeg'});if(error)throw error}
+      delete UPQ[id];await putUpq();syncUI()}
+    let changed=false,from=CUR?new Date(Date.parse(CUR)-10000).toISOString():'';
+    for(;;){let q=SB.from('docs').select('id,kind,project_id,data,deleted,updated_at').order('updated_at',{ascending:true}).limit(500);if(from)q=q.gt('updated_at',from);
+      const{data,error}=await q;if(error)throw error;
+      for(const row of data){if(!OUT[row.id]&&applyRow(row))changed=true;if(row.updated_at>CUR)CUR=row.updated_at}
+      await IDB.put('kv','cursor',CUR);if(data.length<500)break;from=data[data.length-1].updated_at}
+    if(changed){await putP();for(const pid of new Set([...Object.keys(L.r),...Object.keys(L.v)])){await putR(pid);await putV(pid)}
+      if(!S.pid||!S.projects.some(p=>p.id===S.pid))pick(S.projects[0]?.id||null,true);soonRender()}
+    SY.err='';
+  }catch(e){console.warn(e);SY.err=e.message||String(e)}
+  SY.busy=false;syncUI();if(SY.again){SY.again=false;kick(300)}
+}
+function syncUI(){
+  const el=$('#sync');if(!el)return;if(!SB){el.hidden=true;return}
+  const n=Object.keys(OUT).length+Object.keys(UPQ).length;let t,c='';
+  if(!USER){t='Nie zalogowano';c='bad'}
+  else if(navigator.onLine===false){t=n?`Offline – ${n} zmian czeka`:'Offline';c=n?'warn':''}
+  else if(SY.busy)t=n?`Wysyłam (${n})…`:'Synchronizuję…';
+  else if(SY.err){t='Błąd synchronizacji – ponów';c='bad'}
+  else if(n){t=`${n} zmian czeka`;c='warn'}
+  else t='✓ Zsynchronizowano';
+  el.hidden=false;el.textContent=t;el.className='sync '+c;el.title=SY.err||'';
+}
+async function migrateAll(){
+  for(const p of S.projects)enq('p',p.id,p.id,p);
+  for(const pid of Object.keys(L.r))for(const r of L.r[pid])enq('r',r.id,pid,r);
+  for(const pid of Object.keys(L.v))for(const v of L.v[pid])enq('v',v.id,pid,v);
+  for(const k of await IDB.keys('blobs'))UPQ[k]=1;await putUpq();
+}
+async function onLogin(){
+  try{localStorage.setItem('xr-uid',JSON.stringify({id:USER.id,email:USER.email}))}catch{}
+  const mk='migrated:'+USER.id;
+  if(!(await IDB.get('kv',mk))){await migrateAll();await IDB.put('kv',mk,1)}
+  render();kick(50);
+}
+async function initAuth(){
+  if(!SB)return;
+  try{const{data}=await SB.auth.getSession();USER=data.session?data.session.user:null}catch(e){console.warn(e)}
+  if(!USER&&navigator.onLine===false){try{USER=JSON.parse(localStorage.getItem('xr-uid')||'null')}catch{}}
+  SB.auth.onAuthStateChange((ev,s)=>{const u=s&&s.user;
+    if(u&&(!USER||USER.id!==u.id||!USER.aud)){const first=!USER||USER.id!==u.id;USER=u;if(first)onLogin();else kick(50)}
+    else if(!u&&ev==='SIGNED_OUT'){USER=null;render()}});
+  if(USER)onLogin();
+  window.addEventListener('online',()=>{syncUI();kick(100)});window.addEventListener('offline',syncUI);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)kick(100)});
+  setInterval(()=>{if(!document.hidden)sync()},30000);
+}
+function vLogin(){
+  return `<section class="band ph"><div><h1>XaviReport</h1><p class="sub">Zaloguj się, żeby dane były takie same na komputerze i w telefonie.</p></div></section>
+  <section class="band form"><label class="f"><span>E-mail</span><input id="lE" type="email" autocomplete="username"></label>
+  <label class="f"><span>Hasło (min. 6 znaków)</span><input id="lP" type="password" autocomplete="current-password"></label>
+  <div class="bar"><button class="btn red" data-act="login">Zaloguj</button><button class="btn ghost" data-act="signup">Załóż konto</button></div><p class="note" id="lMsg"></p></section>`;
+}
+async function doAuth(kind){
+  const e=$('#lE').value.trim(),p=$('#lP').value,m=$('#lMsg');
+  if(!e||p.length<6){m.textContent='Wpisz e-mail i hasło (co najmniej 6 znaków).';return}
+  m.textContent='Chwileczkę…';
+  try{const r=kind==='login'?await SB.auth.signInWithPassword({email:e,password:p}):await SB.auth.signUp({email:e,password:p});
+    if(r.error)throw r.error;
+    if(kind==='signup'&&!r.data.session)m.textContent='Konto założone. Otwórz e-mail od Supabase i kliknij link potwierdzający, potem wróć tu i kliknij „Zaloguj”.';
+    else m.textContent='';
+  }catch(err){m.textContent=/Invalid login/i.test(err.message)?'Zły e-mail lub hasło.':/not confirmed/i.test(err.message)?'Najpierw potwierdź e-mail – kliknij link w wiadomości od Supabase.':/fetch|network/i.test(err.message)?'Brak internetu.':'Błąd: '+err.message}
+}
+async function logout(){
+  const n=Object.keys(OUT).length+Object.keys(UPQ).length;
+  if(!await ask(n?`${n} zmian nie zostało jeszcze wysłanych i przepadnie. Wylogować mimo to?`:'Wylogować? Dane z tego urządzenia zostaną usunięte (zostają w chmurze).','Wyloguj'))return;
+  try{await SB.auth.signOut()}catch{}
+  try{localStorage.removeItem('xr-uid')}catch{}
+  await IDB.clear('kv');await IDB.clear('blobs');location.reload();
+}
 async function loadAll(){
   S.projects=(await IDB.get('kv','projects'))||[];sortP();
   for(const p of S.projects){L.r[p.id]=(await IDB.get('kv','r:'+p.id))||[];L.v[p.id]=(await IDB.get('kv','v:'+p.id))||[]}
   for(const k of await IDB.keys('blobs')){const b=await IDB.get('blobs',k);if(b)URLS[k]=URL.createObjectURL(b)}
+  OUT=(await IDB.get('kv','outbox'))||{};UPQ=(await IDB.get('kv','upq'))||{};CUR=(await IDB.get('kv','cursor'))||'';
   let last=null;try{last=localStorage.getItem('pb_pid')}catch{}
   S.ready=true;pick(S.projects.some(p=>p.id===last)?last:S.projects[0]?.id||null,true);render();
 }
@@ -219,7 +332,7 @@ async function restore(file){
     await IDB.put('kv','projects',d.projects);
     for(const p of d.projects){await IDB.put('kv','r:'+p.id,(d.r||{})[p.id]||[]);await IDB.put('kv','v:'+p.id,(d.v||{})[p.id]||[])}
     Object.values(URLS).forEach(u=>URL.revokeObjectURL(u));for(const k in URLS)delete URLS[k];for(const k in L.r)delete L.r[k];for(const k in L.v)delete L.v[k];
-    S.pid=null;await loadAll();toast('Kopia przywrócona');
+    S.pid=null;await loadAll();if(SB&&USER)await migrateAll();toast('Kopia przywrócona');
   }catch(e){console.error(e);toast('Nie udało się przywrócić kopii ('+(e.message||e)+')',6000)}
 }
 
@@ -229,7 +342,7 @@ function renderTop(){
   s.innerHTML=S.projects.length?S.projects.map(p=>opt(p.id,p.name,S.pid)).join(''):'<option value="">Brak projektów</option>';
 }
 function render(){
-  renderTop();
+  renderTop();syncUI();
   const ae=document.activeElement,fid=ae&&ae.id&&$('#app').contains(ae)?ae.id:null,ss=fid?ae.selectionStart:null;
   $('#app').innerHTML=view();
   if(fid){const el=document.getElementById(fid);if(el){el.focus();try{ss!=null&&el.setSelectionRange(ss,ss)}catch{}}}
@@ -237,6 +350,7 @@ function render(){
 }
 function view(){
   if(!S.ready)return '<section class="band"><p class="sub">Ładowanie…</p></section>';
+  if(SB&&!USER)return vLogin();
   const p=proj();
   if(!p)return vEmpty();
   const cnt=k=>S.remarks.filter(r=>(r.status||'open')===k).length,late=S.remarks.filter(isLate).length;
@@ -299,7 +413,7 @@ function vPlans(p){
   const mv=S.movePin&&S.remarks.find(r=>r.id===S.movePin);
   h+=`<div class="bar"><button class="btn ${S.addMode?'on':'red'}" data-act="addMode">${S.addMode?'✓ Dodawanie włączone':'+ Uwaga na planie'}</button>
   <label class="chk"><input type="checkbox" id="showDone" ${S.showDone?'checked':''}> pokaż zamknięte</label>
-  <span style="flex:1"></span><button class="btn ghost sm" data-act="renPlan">Zmień nazwę</button><button class="btn ghost sm" data-act="delPlan">Usuń plan</button></div>`;
+  <span style="flex:1"></span><label class="btn ghost sm">Podmień rysunek<input id="planRep" type="file" accept="image/*,application/pdf,.pdf" hidden></label><button class="btn ghost sm" data-act="renPlan">Zmień nazwę</button><button class="btn ghost sm" data-act="delPlan">Usuń plan</button></div>`;
   if(mv)h+=`<p class="hint">Przybliż plan i stuknij nowe miejsce pinezki nr ${mv.no}. <button class="btn sm ghost" style="color:inherit;border-color:currentColor" data-act="cancelMove">Anuluj</button></p>`;
   else if(S.addMode)h+='<p class="hint">Przybliż plan i stuknij miejsce usterki, aby dodać uwagę.</p>';
   h+=`<div class="pv${S.addMode||mv?' add':''}" id="pv"><div class="stage" id="stage"><img src="${esc(src(pl.asset))}" alt="${esc(pl.name)}" draggable="false">${pins.map(r=>`<button class="pin${r.status==='done'?' done':''}" data-act="edit" data-id="${esc(r.id)}" style="left:${r.x*100}%;top:${r.y*100}%;--c:${stOf(r.status).c}" title="${esc(r.title)}">${r.no}</button>`).join('')}</div><div class="zbar"><button type="button" data-act="zoom" data-k="1" aria-label="Przybliż">+</button><button type="button" data-act="zoom" data-k="-1" aria-label="Oddal">−</button><button type="button" data-act="zoom" data-k="0" aria-label="Cały plan" style="font-size:18px">⤢</button></div></div>
@@ -319,6 +433,7 @@ function vVisits(){
 }
 function vProj(p){
   return `<div class="form">${projFields(p)}<button class="btn red" data-act="saveProj">Zapisz</button>
+  ${SB&&USER?`<div class="danger"><h2>Konto</h2><p class="note">Zalogowano jako <b>${esc(USER.email||'')}</b>. Dane synchronizują się automatycznie między komputerem a telefonem.</p><button class="btn ghost" data-act="logout">Wyloguj</button></div>`:''}
   ${vBackup()}
   <div class="danger"><h2>Usuń projekt</h2><p class="note">Usuwa projekt razem z uwagami, wizytami, planami i zdjęciami. Tego nie da się cofnąć.</p><button class="btn ghost" data-act="delProj">Usuń projekt „${esc(p.name)}”</button></div></div>`;
 }
@@ -406,11 +521,11 @@ async function shrink(file,max,q){
   try{const i=await loadImg(u);const k=Math.min(1,max/Math.max(i.naturalWidth,i.naturalHeight));const c=document.createElement('canvas');c.width=Math.round(i.naturalWidth*k);c.height=Math.round(i.naturalHeight*k);const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0,c.width,c.height);const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',q));return{blob,w:c.width,h:c.height}}
   finally{URL.revokeObjectURL(u)}
 }
-async function pdfPages(file){
+async function pdfPages(file,max=20){
   if(!window.pdfjsLib){await loadScript(PDFJS);await loadScript(PDFW)}
   pdfjsLib.GlobalWorkerOptions.workerSrc=PDFW;
   const doc=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false}).promise;
-  const n=Math.min(doc.numPages,20),base=file.name.replace(/\.pdf$/i,''),out=[];
+  const n=Math.min(doc.numPages,max),base=file.name.replace(/\.pdf$/i,''),out=[];
   for(let i=1;i<=n;i++){
     toast(`Wczytuję arkusz ${i} z ${n}…`,0);
     const pg=await doc.getPage(i),v1=pg.getViewport({scale:1}),sc=Math.min(8,5000/Math.max(v1.width,v1.height)),vp=pg.getViewport({scale:sc});
@@ -418,7 +533,7 @@ async function pdfPages(file){
     await pg.render({canvasContext:x,viewport:vp}).promise;
     out.push({blob:await new Promise(r=>c.toBlob(r,'image/jpeg',.86)),w:c.width,h:c.height,name:n>1?`${base} – ark. ${i}`:base});
   }
-  if(doc.numPages>20)toast('Wczytano pierwsze 20 stron PDF');
+  if(doc.numPages>max&&max>1)toast('Wczytano pierwsze '+max+' stron PDF');
   return out;
 }
 async function addPlan(file){
@@ -430,6 +545,15 @@ async function addPlan(file){
     for(const pg of pages)added.push({id:uid(),name:pg.name,asset:await up(pg.blob),w:pg.w,h:pg.h});
     const p=clone(S.projects.find(x=>x.id===pid));p.plans=[...(p.plans||[]),...added];
     if(await W(()=>saveProject(p))){if(S.pid===pid)S.planId=added[0].id;toast(added.length>1?`Dodano ${added.length} arkusze`:'Dodano plan');render()}
+  }catch(e){console.error(e);toast('Nie udało się wczytać pliku. Spróbuj JPG, PNG lub PDF.')}
+}
+async function replacePlan(file){
+  const pid=S.pid,plid=S.planId;toast('Wczytuję rysunek…',0);
+  try{
+    const pg=/pdf$/i.test(file.type)||/\.pdf$/i.test(file.name)?(await pdfPages(file,1))[0]:await shrink(file,4500,.9);
+    const asset=await up(pg.blob),p=clone(S.projects.find(x=>x.id===pid)),pl=p.plans.find(x=>x.id===plid);if(!pl)return;
+    const old=pl.asset;Object.assign(pl,{asset,w:pg.w,h:pg.h});
+    if(await W(()=>saveProject(p))){delAsset(old);VW[plid]=null;render();toast('Rysunek podmieniony – pinezki zostały na miejscach')}
   }catch(e){console.error(e);toast('Nie udało się wczytać pliku. Spróbuj JPG, PNG lub PDF.')}
 }
 async function imgData(u,max,draw){
@@ -503,7 +627,7 @@ async function makePdf(v){
     if(o.plans)for(const pl of p.plans||[]){
       const rs=inc.filter(r=>r.planId===pl.id&&r.x!=null);if(!rs.length)continue;
       d.addPage();y=M;para('Plan: '+pl.name,13,true);y+=2;
-      const im=await imgData(src(pl.asset),2600,drawPins(rs)),k=Math.min(CW/im.w,(BOT-y)/im.h);
+      const im=await imgData(await ensureBlob(pl.asset),2600,drawPins(rs)),k=Math.min(CW/im.w,(BOT-y)/im.h);
       d.addImage(im.data,'JPEG',M,y,im.w*k,im.h*k);y+=im.h*k+4;
     }
     // uwagi
@@ -530,7 +654,7 @@ async function makePdf(v){
           y+=2;const pw=(XW-8)/3,ch=pw*.75;
           for(let i=0;i<r.photos.length;i++){
             if(i%3===0){if(i)y+=ch+3;need(ch)}
-            try{const im=await imgData(src(r.photos[i]),900),k=Math.min(pw/im.w,ch/im.h);d.addImage(im.data,'JPEG',X+(i%3)*(pw+4),y,im.w*k,im.h*k)}catch{}
+            try{const im=await imgData(await ensureBlob(r.photos[i]),900),k=Math.min(pw/im.w,ch/im.h);d.addImage(im.data,'JPEG',X+(i%3)*(pw+4),y,im.w*k,im.h*k)}catch{}
           }
           y+=ch+2;
         }
@@ -609,6 +733,10 @@ document.addEventListener('click',async e=>{
     case 'pdf':{const v=S.visits.find(x=>x.id===id);v&&makePdf(v);break}
     case 'csv':csv();break;
     case 'backup':backup();break;
+    case 'login':doAuth('login');break;
+    case 'signup':doAuth('signup');break;
+    case 'logout':logout();break;
+    case 'syncNow':SY.err='';sync();break;
   }
 });
 /* ---------- podgląd planu: zoom, przesuwanie, pinezki ---------- */
@@ -662,6 +790,7 @@ document.addEventListener('change',e=>{
   if(id==='psel'&&t.value){S.tab='uwagi';pick(t.value)}
   else if(id==='fst'||id==='fco'||id==='fpl'){S.f[id.slice(1)]=t.value;const l=$('#list');if(l)l.innerHTML=vList()}
   else if(id==='planUp'&&t.files[0])addPlan(t.files[0]);
+  else if(id==='planRep'&&t.files[0]){replacePlan(t.files[0]);t.value=''}
   else if((id==='ePhIn'||id==='ePhCam')&&t.files.length){edAddPhotos([...t.files]);t.value=''}
   else if(id==='restoreIn'&&t.files[0]){restore(t.files[0]);t.value=''}
   else if(id==='eP')edPinText();
@@ -680,7 +809,9 @@ if(APP)APP.addListener('backButton',()=>{
 });
 (async()=>{
   try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch{}
-  try{await loadAll()}catch(e){console.error(e);S.ready=true;banner('Nie mogę otworzyć danych w telefonie ('+(e.message||e)+').');render()}
+  try{await loadAll()}catch(e){console.error(e);S.ready=true;banner('Nie mogę otworzyć danych ('+(e.message||e)+').');render()}
+  try{await initAuth()}catch(e){console.error(e)}
+  render();
 })();
 }
 </script>

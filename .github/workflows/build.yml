@@ -50,3 +50,18 @@ jobs:
           name: XaviReport – wersja ${{ github.run_number }}
           body: Pobierz plik XaviReport.apk na telefon i zainstaluj.
           files: XaviReport.apk
+
+  strona:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: www
+      - uses: actions/deploy-pages@v4
