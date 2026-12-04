@@ -64,7 +64,7 @@ textarea{resize:vertical}
 .plans{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
 .pv{position:relative;overflow:hidden;border:1px solid var(--line);background:var(--pan);height:min(72vh,820px);border-radius:6px;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
 .pv.drag{cursor:grabbing}.pv.add{cursor:crosshair}
-.stage{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
+.stage{position:absolute;left:0;top:0;transform-origin:0 0}
 .stage img{display:block;width:100%;height:auto;pointer-events:none;-webkit-user-drag:none}
 .zbar{position:absolute;right:10px;bottom:10px;display:grid;gap:8px;z-index:3}
 .zbar button{width:48px;height:48px;border-radius:50%;border:0;background:var(--ink);color:var(--bg);font:700 24px/1 var(--f);box-shadow:0 2px 8px #0005;cursor:pointer}
@@ -413,7 +413,7 @@ async function pdfPages(file){
   const n=Math.min(doc.numPages,20),base=file.name.replace(/\.pdf$/i,''),out=[];
   for(let i=1;i<=n;i++){
     toast(`Wczytuję arkusz ${i} z ${n}…`,0);
-    const pg=await doc.getPage(i),v1=pg.getViewport({scale:1}),sc=Math.min(5,3200/Math.max(v1.width,v1.height)),vp=pg.getViewport({scale:sc});
+    const pg=await doc.getPage(i),v1=pg.getViewport({scale:1}),sc=Math.min(8,5000/Math.max(v1.width,v1.height)),vp=pg.getViewport({scale:sc});
     const c=document.createElement('canvas');c.width=Math.floor(vp.width);c.height=Math.floor(vp.height);const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
     await pg.render({canvasContext:x,viewport:vp}).promise;
     out.push({blob:await new Promise(r=>c.toBlob(r,'image/jpeg',.86)),w:c.width,h:c.height,name:n>1?`${base} – ark. ${i}`:base});
@@ -425,7 +425,7 @@ async function addPlan(file){
   const pid=S.pid;
   toast('Wczytuję plan…',0);
   try{
-    const pages=/pdf$/i.test(file.type)||/\.pdf$/i.test(file.name)?await pdfPages(file):[{...await shrink(file,3200,.88),name:file.name.replace(/\.[^.]+$/,'')}];
+    const pages=/pdf$/i.test(file.type)||/\.pdf$/i.test(file.name)?await pdfPages(file):[{...await shrink(file,4500,.9),name:file.name.replace(/\.[^.]+$/,'')}];
     const added=[];
     for(const pg of pages)added.push({id:uid(),name:pg.name,asset:await up(pg.blob),w:pg.w,h:pg.h});
     const p=clone(S.projects.find(x=>x.id===pid));p.plans=[...(p.plans||[]),...added];
@@ -618,7 +618,7 @@ const fitK=b=>Math.min(1,b.ch/b.ih);
 function applyV(){const b=vb();if(!b||!b.cw)return;const f=fitK(b);let v=VW[S.planId];if(!v)v=VW[S.planId]={k:f,tx:0,ty:0};
   v.k=Math.min(12,Math.max(f,v.k));const w=b.cw*v.k,h=b.ih*v.k;
   v.tx=w<=b.cw?(b.cw-w)/2:Math.min(0,Math.max(b.cw-w,v.tx));v.ty=h<=b.ch?(b.ch-h)/2:Math.min(0,Math.max(b.ch-h,v.ty));
-  b.st.style.width=b.cw+'px';b.st.style.transform=`translate(${v.tx}px,${v.ty}px) scale(${v.k})`;b.st.style.setProperty('--ik',1/v.k)}
+  b.st.style.width=w+'px';b.st.style.transform=`translate(${v.tx}px,${v.ty}px)`}
 function zoomAt(f,cx,cy){const b=vb(),v=VW[S.planId];if(!b||!v)return;const r=b.pv.getBoundingClientRect(),px=cx-r.left,py=cy-r.top,nk=Math.min(12,Math.max(fitK(b),v.k*f)),q=nk/v.k;v.tx=px-(px-v.tx)*q;v.ty=py-(py-v.ty)*q;v.k=nk;applyV()}
 function planXY(cx,cy){const st=$('#stage');if(!st)return null;const b=st.getBoundingClientRect(),x=(cx-b.left)/b.width,y=(cy-b.top)/b.height;if(x<0||x>1||y<0||y>1)return null;return{x:Math.round(x*1e4)/1e4,y:Math.round(y*1e4)/1e4}}
 document.addEventListener('pointerdown',e=>{
