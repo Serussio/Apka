@@ -40,7 +40,7 @@ textarea{resize:vertical}
 .stat b{font-size:clamp(34px,5vw,56px);font-weight:800;font-stretch:112%;line-height:.95;color:var(--c)}
 .stat span{font-size:13px;color:var(--mut);white-space:nowrap}
 .stat:focus-visible{outline:3px solid var(--red)}
-.tabs{display:flex;gap:2px;overflow-x:auto;padding:0 max(4vw,14px);border-bottom:2px solid var(--ink)}
+.tabs{display:flex;flex-wrap:wrap;gap:0 2px;padding:0 max(4vw,14px);border-bottom:2px solid var(--ink)}
 .tabs button{all:unset;cursor:pointer;padding:12px 14px;font-weight:700;white-space:nowrap;border-bottom:4px solid transparent;margin-bottom:-2px}
 .tabs button.on{border-color:var(--red)}
 .tabs button:focus-visible{outline:3px solid var(--red)}
@@ -62,11 +62,14 @@ textarea{resize:vertical}
 .crow{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:14px;align-items:center;padding:12px 4px;border-bottom:1px solid var(--line)}
 .dot{width:18px;height:18px;border-radius:4px;background:var(--c)}
 .plans{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
-.pv{overflow:auto;border:1px solid var(--line);background:var(--pan);max-height:76vh;border-radius:6px;-webkit-overflow-scrolling:touch}
-.stage{position:relative;margin:0 auto}
-.stage img{display:block;width:100%;height:auto;user-select:none;-webkit-user-drag:none}
-.stage.add img{cursor:crosshair}
-.pin{position:absolute;transform:translate(-50%,calc(-100% - 7px));background:var(--c);color:#fff;border:2px solid #fff;border-radius:14px;min-width:28px;height:28px;font:700 13px/24px var(--f);padding:0 6px;box-shadow:0 2px 6px #0007;cursor:pointer;z-index:1}
+.pv{position:relative;overflow:hidden;border:1px solid var(--line);background:var(--pan);height:min(72vh,820px);border-radius:6px;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
+.pv.drag{cursor:grabbing}.pv.add{cursor:crosshair}
+.stage{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
+.stage img{display:block;width:100%;height:auto;pointer-events:none;-webkit-user-drag:none}
+.zbar{position:absolute;right:10px;bottom:10px;display:grid;gap:8px;z-index:3}
+.zbar button{width:48px;height:48px;border-radius:50%;border:0;background:var(--ink);color:var(--bg);font:700 24px/1 var(--f);box-shadow:0 2px 8px #0005;cursor:pointer}
+.pin.lift{box-shadow:0 0 0 4px #fff,0 0 0 7px var(--red),0 6px 16px #0008;z-index:4}
+.pin{touch-action:none;position:absolute;transform:translate(-50%,calc(-100% - 7px)) scale(var(--ik,1));transform-origin:50% calc(100% + 7px);background:var(--c);color:#fff;border:2px solid #fff;border-radius:14px;min-width:28px;height:28px;font:700 13px/24px var(--f);padding:0 6px;box-shadow:0 2px 6px #0007;cursor:pointer;z-index:1}
 .pin::after{content:"";position:absolute;left:50%;top:100%;transform:translateX(-50%);border:6px solid transparent;border-top:8px solid var(--c)}
 .pin.done{opacity:.55}
 .hint{background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:6px;margin:0 0 10px;font-weight:700}
@@ -98,7 +101,7 @@ textarea{resize:vertical}
 .danger{margin-top:36px;padding-top:18px;border-top:1px solid var(--line)}
 .form{max-width:640px}
 @media(prefers-reduced-motion:no-preference){.toast{animation:up .18s ease-out}@keyframes up{from{transform:translate(-50%,10px);opacity:0}}}
-@media(max-width:600px){.ph{grid-template-columns:minmax(0,1fr)}.row{grid-template-columns:40px minmax(0,1fr) 48px;gap:10px}.row .chip{grid-column:2;grid-row:2}.row .th{grid-column:3;grid-row:1/3;width:48px;height:48px}.no{font-size:22px}.crow{grid-template-columns:auto minmax(0,1fr) auto}.crow .btn{grid-column:2/4;justify-self:start}.mbox{padding:16px 14px 0}}
+@media(max-width:600px){.top{position:static}.ph{grid-template-columns:minmax(0,1fr)}.row{grid-template-columns:40px minmax(0,1fr) 48px;gap:10px}.row .chip{grid-column:2;grid-row:2}.row .th{grid-column:3;grid-row:1/3;width:48px;height:48px}.no{font-size:22px}.crow{grid-template-columns:auto minmax(0,1fr) auto}.crow .btn{grid-column:2/4;justify-self:start}.mbox{padding:16px 14px 0}}
 </style>
 </head>
 <body>
@@ -230,13 +233,14 @@ function render(){
   const ae=document.activeElement,fid=ae&&ae.id&&$('#app').contains(ae)?ae.id:null,ss=fid?ae.selectionStart:null;
   $('#app').innerHTML=view();
   if(fid){const el=document.getElementById(fid);if(el){el.focus();try{ss!=null&&el.setSelectionRange(ss,ss)}catch{}}}
+  const im=$('#stage img');if(im){if(im.complete)applyV();else im.addEventListener('load',applyV,{once:true})}
 }
 function view(){
   if(!S.ready)return '<section class="band"><p class="sub">Ładowanie…</p></section>';
   const p=proj();
   if(!p)return vEmpty();
   const cnt=k=>S.remarks.filter(r=>(r.status||'open')===k).length,late=S.remarks.filter(isLate).length;
-  return `<section class="band ph"><div><h1>${esc(p.name)}</h1><p class="sub">${esc([p.address,p.investor&&'Inwestor: '+p.investor].filter(Boolean).join(' · '))||'Uzupełnij adres w zakładce Projekt'}</p></div>
+  return `<section class="band ph"><div><h1>${esc(p.name)} <button class="btn ghost sm" data-act="editProj" style="vertical-align:middle">Edytuj</button></h1><p class="sub">${esc([p.address,p.investor&&'Inwestor: '+p.investor].filter(Boolean).join(' · '))||'Uzupełnij adres w zakładce Projekt'}</p></div>
   <div class="stats">${ST.map(s=>`<button class="stat" data-act="fst" data-k="${s.k}" style="--c:${s.c}"><b>${cnt(s.k)}</b><span>${s.n}</span></button>`).join('')}${late?`<button class="stat" data-act="fst" data-k="late" style="--c:var(--red)"><b>${late}</b><span>Po terminie</span></button>`:''}</div></section>
   <nav class="tabs">${TABS.map(([k,n])=>`<button data-act="tab" data-k="${k}" class="${S.tab===k?'on':''}">${n}</button>`).join('')}</nav>
   <section class="band">${({uwagi:vRemarks,plany:vPlans,firmy:vCos,wizyty:vVisits,projekt:vProj})[S.tab](p)}</section>`;
@@ -294,12 +298,12 @@ function vPlans(p){
   const rs=S.remarks.filter(r=>r.planId===pl.id),pins=rs.filter(r=>r.x!=null&&(S.showDone||r.status!=='done'));
   const mv=S.movePin&&S.remarks.find(r=>r.id===S.movePin);
   h+=`<div class="bar"><button class="btn ${S.addMode?'on':'red'}" data-act="addMode">${S.addMode?'✓ Dodawanie włączone':'+ Uwaga na planie'}</button>
-  <button class="btn ghost sm" data-act="zoom" data-k="-1" aria-label="Pomniejsz">−</button><button class="btn ghost sm" data-act="zoom" data-k="1" aria-label="Powiększ">+</button>
   <label class="chk"><input type="checkbox" id="showDone" ${S.showDone?'checked':''}> pokaż zamknięte</label>
   <span style="flex:1"></span><button class="btn ghost sm" data-act="renPlan">Zmień nazwę</button><button class="btn ghost sm" data-act="delPlan">Usuń plan</button></div>`;
-  if(mv)h+=`<p class="hint">Kliknij na planie miejsce uwagi nr ${mv.no}. <button class="btn sm ghost" style="color:inherit;border-color:currentColor" data-act="cancelMove">Anuluj</button></p>`;
-  else if(S.addMode)h+='<p class="hint">Kliknij w plan, aby dodać uwagę w tym miejscu.</p>';
-  h+=`<div class="pv"><div class="stage${S.addMode||mv?' add':''}" style="width:${S.zoom*100}%"><img src="${esc(src(pl.asset))}" alt="${esc(pl.name)}" draggable="false">${pins.map(r=>`<button class="pin${r.status==='done'?' done':''}" data-act="edit" data-id="${esc(r.id)}" style="left:${r.x*100}%;top:${r.y*100}%;--c:${stOf(r.status).c}" title="${esc(r.title)}">${r.no}</button>`).join('')}</div></div>`;
+  if(mv)h+=`<p class="hint">Przybliż plan i stuknij nowe miejsce pinezki nr ${mv.no}. <button class="btn sm ghost" style="color:inherit;border-color:currentColor" data-act="cancelMove">Anuluj</button></p>`;
+  else if(S.addMode)h+='<p class="hint">Przybliż plan i stuknij miejsce usterki, aby dodać uwagę.</p>';
+  h+=`<div class="pv${S.addMode||mv?' add':''}" id="pv"><div class="stage" id="stage"><img src="${esc(src(pl.asset))}" alt="${esc(pl.name)}" draggable="false">${pins.map(r=>`<button class="pin${r.status==='done'?' done':''}" data-act="edit" data-id="${esc(r.id)}" style="left:${r.x*100}%;top:${r.y*100}%;--c:${stOf(r.status).c}" title="${esc(r.title)}">${r.no}</button>`).join('')}</div><div class="zbar"><button type="button" data-act="zoom" data-k="1" aria-label="Przybliż">+</button><button type="button" data-act="zoom" data-k="-1" aria-label="Oddal">−</button><button type="button" data-act="zoom" data-k="0" aria-label="Cały plan" style="font-size:18px">⤢</button></div></div>
+  <p class="note">Przybliżanie: rozsuń dwa palce, stuknij dwa razy albo użyj +/− (na komputerze kółko myszy). Przesuwanie: jednym palcem. Przeniesienie pinezki: przytrzymaj ją chwilę i przeciągnij.</p>`;
   h+=`<h2 style="margin-top:24px">Uwagi na tym planie (${rs.length})</h2>`+(rs.length?rs.sort((a,b)=>b.no-a.no).map(rowHtml).join(''):'<p class="empty">Na tym planie nie ma jeszcze uwag.</p>');
   return h;
 }
@@ -332,7 +336,7 @@ function openRemark(r,isNew){
   <label class="f"><span>Termin usunięcia</span><input id="eDue" type="date"></label>
   <label class="f"><span>Miejsce</span><input id="eL" type="text" placeholder="np. klatka B, lokal 12"></label>
   <label class="f"><span>Plan</span><select id="eP">${opt('','— bez planu —',ED.r.planId)}${(p.plans||[]).map(c=>opt(c.id,c.name,ED.r.planId)).join('')}</select></label></div>
-  <div class="bar"><span class="note" id="ePin"></span>${(p.plans||[]).length?'<button type="button" class="btn ghost sm" data-act="edPin">Wskaż na planie</button>':''}</div>
+  <div class="bar"><span class="note" id="ePin"></span>${(p.plans||[]).length?'<button type="button" class="btn ghost sm" data-act="edPin">Przenieś pinezkę na planie</button>':''}</div>
   <div class="f"><span>Zdjęcia</span><div class="phs" id="ePh"></div><div class="bar"><label class="btn ghost">Zrób zdjęcie<input id="ePhCam" type="file" accept="image/*" capture="environment" hidden></label><label class="btn ghost">Z galerii<input id="ePhIn" type="file" accept="image/*" multiple hidden></label></div></div>
   <div class="mfoot">${isNew?'':'<button type="button" class="btn ghost" data-act="edDel" style="margin-right:auto">Usuń</button>'}<button type="button" class="btn ghost" data-act="close">Anuluj</button><button type="button" class="btn red" data-act="edSave">Zapisz</button></div>`);
   $('#eT').value=ED.r.title||'';$('#eD').value=ED.r.desc||'';$('#eDue').value=ED.r.due||'';$('#eL').value=ED.r.loc||'';
@@ -550,10 +554,11 @@ function csv(){
 /* ---------- events ---------- */
 document.addEventListener('click',async e=>{
   const t=e.target.closest('[data-act]');
-  if(!t){const st=e.target.closest('.stage');if(st&&e.target.tagName==='IMG')stageClick(e,st);return}
+  if(!t)return;
   const a=t.dataset.act,id=t.dataset.id,p=proj();
   switch(a){
     case 'tab':S.tab=t.dataset.k;S.addMode=false;render();break;
+    case 'editProj':S.tab='projekt';S.addMode=false;render();{const n=$('#pName');if(n){n.scrollIntoView({block:'center'});n.focus()}}break;
     case 'fst':S.f.st=t.dataset.k;S.tab='uwagi';render();break;
     case 'newProj':openNewProj();break;
     case 'createProj':{const f=readProjFields();if(!f.name){toast('Wpisz nazwę projektu');break}const np={id:uid(),...f,companies:[],plans:[],createdAt:Date.now()};closeModal();if(await W(()=>saveProject(np))){S.tab='uwagi';pick(np.id)}break}
@@ -575,9 +580,9 @@ document.addEventListener('click',async e=>{
     case 'lbClose':$('#lb').hidden=true;break;
     case 'askYes':answer(true);break;
     case 'askNo':answer(false);break;
-    case 'plan':S.planId=id;S.zoom=1;render();break;
+    case 'plan':S.planId=id;render();break;
     case 'addMode':S.addMode=!S.addMode;S.movePin=null;render();break;
-    case 'zoom':S.zoom=Math.min(5,Math.max(1,S.zoom*(t.dataset.k==='1'?1.5:1/1.5)));if(S.zoom<1.05)S.zoom=1;render();break;
+    case 'zoom':{const pv=$('#pv');if(!pv)break;if(t.dataset.k==='0'){VW[S.planId]=null;applyV();break}const r=pv.getBoundingClientRect();zoomAt(t.dataset.k==='1'?1.7:1/1.7,r.left+r.width/2,r.top+r.height/2);break}
     case 'renPlan':{const pl=plOf(S.planId);pl&&openRename(pl);break}
     case 'renSave':{const n=$('#rnN').value.trim();if(!n)break;const np=clone(p);np.plans.find(x=>x.id===S.planId).name=n;closeModal();await W(()=>saveProject(np));break}
     case 'delPlan':{const pl=plOf(S.planId);if(!pl||!await ask(`Usunąć plan „${pl.name}”? Uwagi zostaną, ale stracą pinezki.`))break;
@@ -606,11 +611,48 @@ document.addEventListener('click',async e=>{
     case 'backup':backup();break;
   }
 });
-function stageClick(e,st){
-  if(!S.addMode&&!S.movePin)return;
-  const b=st.querySelector('img').getBoundingClientRect(),x=(e.clientX-b.left)/b.width,y=(e.clientY-b.top)/b.height;
-  if(x<0||x>1||y<0||y>1)return;
-  const fx=Math.round(x*1e4)/1e4,fy=Math.round(y*1e4)/1e4;
+/* ---------- podgląd planu: zoom, przesuwanie, pinezki ---------- */
+const VW={},PT=new Map();let G=null,lastTap=0,dragEnd=0;
+function vb(){const pv=$('#pv'),st=$('#stage'),pl=plOf(S.planId);if(!pv||!st||!pl)return null;const im=st.querySelector('img'),w=pl.w||im.naturalWidth||1,h=pl.h||im.naturalHeight||1,cw=pv.clientWidth,ch=pv.clientHeight;return{pv,st,cw,ch,ih:cw*h/w}}
+const fitK=b=>Math.min(1,b.ch/b.ih);
+function applyV(){const b=vb();if(!b||!b.cw)return;const f=fitK(b);let v=VW[S.planId];if(!v)v=VW[S.planId]={k:f,tx:0,ty:0};
+  v.k=Math.min(12,Math.max(f,v.k));const w=b.cw*v.k,h=b.ih*v.k;
+  v.tx=w<=b.cw?(b.cw-w)/2:Math.min(0,Math.max(b.cw-w,v.tx));v.ty=h<=b.ch?(b.ch-h)/2:Math.min(0,Math.max(b.ch-h,v.ty));
+  b.st.style.width=b.cw+'px';b.st.style.transform=`translate(${v.tx}px,${v.ty}px) scale(${v.k})`;b.st.style.setProperty('--ik',1/v.k)}
+function zoomAt(f,cx,cy){const b=vb(),v=VW[S.planId];if(!b||!v)return;const r=b.pv.getBoundingClientRect(),px=cx-r.left,py=cy-r.top,nk=Math.min(12,Math.max(fitK(b),v.k*f)),q=nk/v.k;v.tx=px-(px-v.tx)*q;v.ty=py-(py-v.ty)*q;v.k=nk;applyV()}
+function planXY(cx,cy){const st=$('#stage');if(!st)return null;const b=st.getBoundingClientRect(),x=(cx-b.left)/b.width,y=(cy-b.top)/b.height;if(x<0||x>1||y<0||y>1)return null;return{x:Math.round(x*1e4)/1e4,y:Math.round(y*1e4)/1e4}}
+document.addEventListener('pointerdown',e=>{
+  const pv=e.target.closest&&e.target.closest('#pv');if(!pv||e.target.closest('.zbar')||e.button>0)return;
+  PT.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(PT.size===1){const pin=e.target.closest('.pin');G={sx:e.clientX,sy:e.clientY,moved:false,pin,d:0};
+    if(pin)G.timer=setTimeout(()=>{if(G&&G.pin===pin&&!G.moved){G.pinDrag=true;pin.classList.add('lift');try{navigator.vibrate&&navigator.vibrate(30)}catch{}}},380)}
+  else if(G){clearTimeout(G.timer);if(!G.pinDrag){G.moved=true;G.d=0}}
+});
+document.addEventListener('pointermove',e=>{
+  if(!G||!PT.has(e.pointerId))return;const prev=PT.get(e.pointerId);PT.set(e.pointerId,{x:e.clientX,y:e.clientY});const v=VW[S.planId];if(!v)return;
+  if(G.pinDrag){const p=planXY(e.clientX,e.clientY);if(p){G.pin.style.left=p.x*100+'%';G.pin.style.top=p.y*100+'%';G.np=p}return}
+  if(PT.size>=2){const[a,c]=[...PT.values()],d=Math.hypot(a.x-c.x,a.y-c.y),mx=(a.x+c.x)/2,my=(a.y+c.y)/2;if(G.d){v.tx+=mx-G.mx;v.ty+=my-G.my;zoomAt(d/G.d,mx,my)}G.d=d;G.mx=mx;G.my=my;return}
+  if(!G.moved&&Math.hypot(e.clientX-G.sx,e.clientY-G.sy)<8)return;
+  if(!G.moved){G.moved=true;clearTimeout(G.timer);$('#pv')&&$('#pv').classList.add('drag')}
+  v.tx+=e.clientX-prev.x;v.ty+=e.clientY-prev.y;applyV();
+});
+function endP(e){
+  if(!PT.has(e.pointerId))return;PT.delete(e.pointerId);
+  if(PT.size){if(G)G.d=0;return}
+  const g=G;G=null;if(!g)return;clearTimeout(g.timer);$('#pv')&&$('#pv').classList.remove('drag');
+  if(g.pinDrag){dragEnd=Date.now();g.pin.classList.remove('lift');const r=S.remarks.find(q=>q.id===g.pin.dataset.id);
+    if(r&&g.np&&e.type==='pointerup'){W(()=>saveRemark({...clone(r),planId:S.planId,x:g.np.x,y:g.np.y}));toast(`Pinezka nr ${r.no} przeniesiona`)}else render();return}
+  if(g.moved){dragEnd=Date.now();return}
+  if(e.type!=='pointerup'||g.pin)return;
+  if(S.addMode||S.movePin){const p=planXY(e.clientX,e.clientY);if(p)placeAt(p.x,p.y);return}
+  const now=Date.now();if(now-lastTap<320){zoomAt(2,e.clientX,e.clientY);lastTap=0}else lastTap=now;
+}
+document.addEventListener('pointerup',endP);document.addEventListener('pointercancel',endP);
+document.addEventListener('click',e=>{if(Date.now()-dragEnd<250&&e.target.closest&&e.target.closest('#pv')&&!e.target.closest('.zbar')){e.stopPropagation();e.preventDefault()}},true);
+document.addEventListener('wheel',e=>{if(!(e.target.closest&&e.target.closest('#pv')))return;e.preventDefault();zoomAt(Math.exp(-e.deltaY*.0015),e.clientX,e.clientY)},{passive:false});
+document.addEventListener('contextmenu',e=>{if(e.target.closest&&e.target.closest('#pv'))e.preventDefault()});
+window.addEventListener('resize',()=>applyV());
+function placeAt(fx,fy){
   if(S.movePin){const r=S.remarks.find(q=>q.id===S.movePin);S.movePin=null;if(r){W(()=>saveRemark({...clone(r),planId:S.planId,x:fx,y:fy}));toast(`Pinezka nr ${r.no} ustawiona`)}render();return}
   openRemark({status:'open',photos:[],planId:S.planId,x:fx,y:fy},true);
 }
