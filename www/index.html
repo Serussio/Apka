@@ -633,6 +633,8 @@ async function makePdf(v){
     // uwagi
     if(o.plans&&(p.plans||[]).some(pl=>inc.some(r=>r.planId===pl.id&&r.x!=null))){d.addPage();y=M}else y+=8;
     need(14);para(`Uwagi (${inc.length})`,14,true);y+=1;
+    const PHS=[];
+    if(o.photos&&inc.some(r=>r.photos&&r.photos.length)){para('Kliknij zdjęcie, aby otworzyć je w pełnym rozmiarze na końcu protokołu.',8.5,false,'#666666');y+=1}
     if(!inc.length)para('Brak uwag spełniających kryteria protokołu.',10,false,'#666666');
     const ig=[...cos.map(c=>({c,rs:inc.filter(r=>r.companyId===c.id)})),{c:null,rs:inc.filter(r=>!coOf(r.companyId))}].filter(g=>g.rs.length);
     for(const g of ig){
@@ -654,12 +656,22 @@ async function makePdf(v){
           y+=2;const pw=(XW-8)/3,ch=pw*.75;
           for(let i=0;i<r.photos.length;i++){
             if(i%3===0){if(i)y+=ch+3;need(ch)}
-            try{const im=await imgData(await ensureBlob(r.photos[i]),900),k=Math.min(pw/im.w,ch/im.h);d.addImage(im.data,'JPEG',X+(i%3)*(pw+4),y,im.w*k,im.h*k)}catch{}
+            try{const im=await imgData(await ensureBlob(r.photos[i]),1800),k=Math.min(pw/im.w,ch/im.h),px=X+(i%3)*(pw+4),al='ph'+PHS.length;
+              d.addImage(im.data,'JPEG',px,y,im.w*k,im.h*k,al);PHS.push({im,al,r,i,n:r.photos.length,page:d.getCurrentPageInfo().pageNumber,x:px,y,w:im.w*k,h:im.h*k})}catch{}
           }
           y+=ch+2;
         }
         y=Math.max(y,y0+9)+2;d.setDrawColor(222,222,222);d.setLineWidth(.2);d.line(X,y,M+CW,y);y+=3;
       }
+    }
+    // zdjęcia w pełnym rozmiarze
+    for(const ph of PHS){
+      d.addPage();y=M;const pg=d.getCurrentPageInfo().pageNumber;
+      font(9,true,'#e4002b');d.text('‹ Wróć do uwagi nr '+ph.r.no,M,y+4);d.link(M,y,60,6,{pageNumber:ph.page});y+=9;
+      para(`Uwaga nr ${ph.r.no} – ${ph.r.title}`,12,true);para(`Zdjęcie ${ph.i+1} z ${ph.n}`,9,false,'#666666');y+=2;
+      const k=Math.min(CW/ph.im.w,(BOT-y)/ph.im.h),w=ph.im.w*k,hh=ph.im.h*k;
+      d.addImage(ph.im.data,'JPEG',M+(CW-w)/2,y,w,hh,ph.al);d.link(M+(CW-w)/2,y,w,hh,{pageNumber:ph.page});
+      d.setPage(ph.page);d.link(ph.x,ph.y,ph.w,ph.h,{pageNumber:pg});d.setPage(pg);
     }
     // stopki
     const n=d.getNumberOfPages();
