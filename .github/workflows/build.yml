@@ -36,11 +36,20 @@ jobs:
           mkdir -p ~/.android
           cp debug.keystore ~/.android/debug.keystore
 
+      - name: Pamięć bibliotek Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('package.json') }}
+          restore-keys: gradle-
+
       - name: Budowanie APK
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          for i in 1 2 3 4; do ./gradlew assembleDebug --no-daemon && break; echo "Próba $i nieudana, czekam..."; sleep 90; done
           cp app/build/outputs/apk/debug/app-debug.apk ../XaviReport.apk
 
       - name: Wydanie do pobrania
