@@ -93,6 +93,18 @@ textarea{resize:vertical}
 .mfoot{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:8px;position:sticky;bottom:0;background:var(--bg);padding:12px 0 16px;border-top:1px solid var(--line)}
 .chk{display:flex;gap:10px;align-items:center;min-height:36px}
 .chk input{width:20px;height:20px;accent-color:var(--red)}
+.ph1 .drbtn{top:auto;bottom:4px;left:4px;right:auto;background:var(--red);font-size:17px}
+.dr{position:fixed;inset:0;background:#111;z-index:80;display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;color:#fff}
+.dr[hidden]{display:none}
+.drbar{display:flex;flex-wrap:wrap;gap:6px;padding:8px;align-items:center;justify-content:center;background:#000}
+.drbar button{min-width:44px;height:44px;border-radius:8px;border:2px solid #444;background:#222;color:#fff;font:700 15px var(--f);padding:0 10px;cursor:pointer}
+.drbar button.on{border-color:#fff;background:#4a4a4a}
+.drbar .col{min-width:38px;width:38px;height:38px;border-radius:50%;background:var(--c);border:3px solid #555;padding:0}
+.drbar .col.on{border-color:#fff;background:var(--c);box-shadow:0 0 0 2px #000 inset}
+.drwrap{display:grid;place-items:center;min-height:0;padding:6px;overflow:hidden}
+#drC{max-width:100%;max-height:100%;touch-action:none;background:#fff;display:block}
+.drtxt{display:flex;gap:6px;padding:8px;background:#000;justify-content:center}.drtxt[hidden]{display:none}
+.drtxt input{max-width:420px}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:8px;z-index:70;max-width:min(92vw,520px);font-weight:600;box-shadow:0 6px 24px #0004}
 .toast[hidden]{display:none}
 .sync{all:unset;cursor:pointer;font-size:13px;font-weight:700;padding:6px 10px;border-radius:20px;background:var(--pan);color:#1a9b4b;white-space:nowrap}.sync.warn{color:#b86e00}.sync.bad{color:var(--red)}
@@ -117,6 +129,12 @@ textarea{resize:vertical}
 <div id="modal" class="ov" hidden><div class="mbox" id="mbox" role="dialog" aria-modal="true"></div></div>
 <div id="ask" class="ov" hidden><div class="mbox small" role="alertdialog"><p id="askT" style="font-weight:700;font-size:18px;margin:0 0 8px"></p><div class="mfoot"><button class="btn ghost" data-act="askNo">Anuluj</button><button class="btn red" data-act="askYes" id="askY">Usuń</button></div></div></div>
 <div id="lb" class="ov lb" hidden data-act="lbClose"><img id="lbImg" alt="Zdjęcie"></div>
+<div id="dr" class="dr" hidden>
+  <div class="drbar" id="drTools"></div>
+  <div class="drwrap"><canvas id="drC"></canvas></div>
+  <div class="drtxt" id="drTxt" hidden><input id="drTxtIn" type="text" placeholder="Wpisz tekst i kliknij Dodaj"><button type="button" class="btn red" data-act="drTxtOk">Dodaj</button></div>
+  <div class="drbar"><button type="button" data-act="drUndo">↶ Cofnij</button><button type="button" data-act="drClear">Wyczyść</button><span style="flex:1"></span><button type="button" data-act="drCancel">Anuluj</button><button type="button" data-act="drSave" style="background:#e4002b;border-color:#e4002b">Zapisz</button></div>
+</div>
 <div id="toast" class="toast" hidden role="status"></div>
 <script>window.addEventListener('error',e=>{const b=document.getElementById('banner');if(b){b.textContent='Błąd aplikacji: '+(e.message||e.error)+' – wyślij ten komunikat do poprawki.';b.hidden=false}});window.addEventListener('unhandledrejection',e=>{const b=document.getElementById('banner');if(b){b.textContent='Błąd aplikacji: '+((e.reason&&e.reason.message)||e.reason);b.hidden=false}});</script>
 <script src="lib/capacitor.js"></script>
@@ -458,7 +476,7 @@ function openRemark(r,isNew){
   edPinText();edPhotos();
 }
 function edPinText(){const e=$('#ePin');if(!e)return;const pl=$('#eP').value;e.textContent=pl&&pl===ED.r.planId&&ED.r.x!=null?'Pinezka ustawiona na planie.':pl?'Bez pinezki na planie.':''}
-function edPhotos(){const b=$('#ePh');if(!b)return;b.innerHTML=ED.r.photos.map((ph,i)=>`<div class="ph1"><img src="${esc(src(ph))}" alt="Zdjęcie ${i+1}" data-act="img" data-src="${esc(src(ph))}"><button type="button" data-act="edPhDel" data-i="${i}" aria-label="Usuń zdjęcie">×</button></div>`).join('')+(ED.busy?`<p class="note">Wysyłam ${ED.busy}…</p>`:'')}
+function edPhotos(){const b=$('#ePh');if(!b)return;b.innerHTML=ED.r.photos.map((ph,i)=>`<div class="ph1"><img src="${esc(src(ph))}" alt="Zdjęcie ${i+1}" data-act="img" data-src="${esc(src(ph))}"><button type="button" data-act="edPhDel" data-i="${i}" aria-label="Usuń zdjęcie">×</button><button type="button" class="drbtn" data-act="phDraw" data-i="${i}" aria-label="Rysuj na zdjęciu" title="Rysuj i zaznaczaj">✎</button></div>`).join('')+(ED.busy?`<p class="note">Wysyłam ${ED.busy}…</p>`:'')}
 async function edAddPhotos(files){
   for(const f of files){
     ED.busy++;edPhotos();const ed=ED;
@@ -512,6 +530,49 @@ function openVisit(v,isNew){
 function openNewProj(){modal(`<h2>Nowy projekt</h2>${projFields({})}<div class="mfoot"><button type="button" class="btn ghost" data-act="close">Anuluj</button><button type="button" class="btn red" data-act="createProj">Utwórz</button></div>`)}
 function openRename(pl){modal(`<h2>Nazwa planu</h2><label class="f"><span>Nazwa</span><input id="rnN" type="text"></label><div class="mfoot"><button type="button" class="btn ghost" data-act="close">Anuluj</button><button type="button" class="btn red" data-act="renSave">Zapisz</button></div>`,true);$('#rnN').value=pl.name}
 function readProjFields(){return{name:$('#pName').value.trim(),address:$('#pAddr').value.trim(),investor:$('#pInv').value.trim(),author:$('#pAuth').value.trim()}}
+
+/* ---------- rysowanie na zdjęciach ---------- */
+const DR={tool:'arrow',color:'#e4002b',w:2,shapes:[],cur:null,txtPos:null};
+const DTOOLS=[['pen','✎ Pisak'],['arrow','➜ Strzałka'],['circle','◯ Okrąg'],['rect','▭ Prostokąt'],['text','T Tekst']],DCOLS=['#e4002b','#ffd400','#1f8fff','#1a9b4b','#111111','#ffffff'];
+function drTools(){$('#drTools').innerHTML=DTOOLS.map(([k,n])=>`<button type="button" data-act="drTool" data-k="${k}" class="${DR.tool===k?'on':''}">${n}</button>`).join('')+'<span style="width:8px"></span>'+DCOLS.map(c=>`<button type="button" class="col${DR.color===c?' on':''}" style="--c:${c}" data-act="drCol" data-k="${c}" aria-label="Kolor"></button>`).join('')+`<button type="button" data-act="drW">${DR.w===2?'Cienka':'Gruba'} linia</button>`}
+function drDraw(){
+  const c=$('#drC'),x=c.getContext('2d'),base=Math.max(c.width,c.height)/320;
+  x.drawImage(DR.img,0,0,c.width,c.height);
+  for(const s of [...DR.shapes,DR.cur].filter(Boolean)){
+    x.strokeStyle=x.fillStyle=s.c;x.lineWidth=base*s.w;x.lineCap=x.lineJoin='round';x.beginPath();
+    if(s.t==='pen'){const p=s.p;x.moveTo(p[0][0],p[0][1]);for(let i=1;i<p.length-1;i++)x.quadraticCurveTo(p[i][0],p[i][1],(p[i][0]+p[i+1][0])/2,(p[i][1]+p[i+1][1])/2);const l=p[p.length-1];x.lineTo(l[0]+.01,l[1]);x.stroke()}
+    else if(s.t==='arrow'){const a=s.a,b=s.b,an=Math.atan2(b[1]-a[1],b[0]-a[0]),hl=base*s.w*5;x.moveTo(a[0],a[1]);x.lineTo(b[0]-Math.cos(an)*hl*.6,b[1]-Math.sin(an)*hl*.6);x.stroke();x.beginPath();x.moveTo(b[0],b[1]);x.lineTo(b[0]-hl*Math.cos(an-.42),b[1]-hl*Math.sin(an-.42));x.lineTo(b[0]-hl*Math.cos(an+.42),b[1]-hl*Math.sin(an+.42));x.closePath();x.fill()}
+    else if(s.t==='circle'){x.ellipse((s.a[0]+s.b[0])/2,(s.a[1]+s.b[1])/2,Math.max(1,Math.abs(s.b[0]-s.a[0])/2),Math.max(1,Math.abs(s.b[1]-s.a[1])/2),0,0,7);x.stroke()}
+    else if(s.t==='rect')x.strokeRect(Math.min(s.a[0],s.b[0]),Math.min(s.a[1],s.b[1]),Math.abs(s.b[0]-s.a[0]),Math.abs(s.b[1]-s.a[1]));
+    else if(s.t==='text'){const fs=base*s.w*5;x.font=`bold ${fs}px sans-serif`;x.textBaseline='top';x.lineWidth=fs/5;x.strokeStyle=s.c==='#ffffff'||s.c==='#ffd400'?'#000':'#fff';const tw=x.measureText(s.s).width,tx=Math.max(fs*.3,Math.min(s.a[0],c.width-tw-fs*.3)),ty=Math.max(fs*.2,Math.min(s.a[1],c.height-fs*1.3));x.strokeText(s.s,tx,ty);x.fillText(s.s,tx,ty)}
+  }
+  if(DR.txtPos&&DR.tool==='text'){x.fillStyle=DR.color;x.beginPath();x.arc(DR.txtPos[0],DR.txtPos[1],base*3,0,7);x.fill()}
+}
+async function openDraw(i){
+  const id=ED&&ED.r.photos[i];if(!id)return;const u=await ensureBlob(id);if(!u){toast('Nie mogę otworzyć zdjęcia');return}
+  const img=await loadImg(u),c=$('#drC');c.width=img.naturalWidth;c.height=img.naturalHeight;
+  Object.assign(DR,{i,id,img,shapes:[],cur:null,txtPos:null});$('#drTxt').hidden=true;drTools();$('#dr').hidden=false;drDraw();
+}
+async function closeDraw(){if(DR.shapes.length&&!await ask('Odrzucić rysunek na zdjęciu?','Odrzuć'))return;$('#dr').hidden=true;DR.shapes=[]}
+function drAddText(){const v=$('#drTxtIn').value.trim();if(v&&DR.txtPos){DR.shapes.push({t:'text',c:DR.color,w:DR.w,a:DR.txtPos,s:v})}DR.txtPos=null;$('#drTxtIn').value='';$('#drTxt').hidden=true;drDraw()}
+async function drSave(){
+  if(!DR.shapes.length){$('#dr').hidden=true;return}
+  DR.cur=null;DR.txtPos=null;drDraw();const ed=ED;if(!ed)return;
+  try{const blob=await new Promise(r=>$('#drC').toBlob(r,'image/jpeg',.88)),nid=await up(blob),old=ed.r.photos[DR.i];
+    ed.r.photos[DR.i]=nid;if(ed.added.includes(old)){ed.added.splice(ed.added.indexOf(old),1);delAsset(old)}else ed.removed.push(old);ed.added.push(nid);
+    DR.shapes=[];$('#dr').hidden=true;edPhotos();toast('Oznaczenia dodane – kliknij „Zapisz”, żeby zapisać uwagę',4500)}
+  catch(e){console.error(e);toast('Nie udało się zapisać rysunku')}
+}
+const drPt=e=>{const c=$('#drC'),r=c.getBoundingClientRect();return[(e.clientX-r.left)*c.width/r.width,(e.clientY-r.top)*c.height/r.height]};
+document.addEventListener('pointerdown',e=>{
+  if(e.target.id!=='drC')return;e.preventDefault();const p=drPt(e);
+  if(DR.tool==='text'){DR.txtPos=p;$('#drTxt').hidden=false;drDraw();setTimeout(()=>$('#drTxtIn').focus(),50);return}
+  DR.pid=e.pointerId;DR.cur=DR.tool==='pen'?{t:'pen',c:DR.color,w:DR.w,p:[p]}:{t:DR.tool,c:DR.color,w:DR.w,a:p,b:p};drDraw();
+});
+document.addEventListener('pointermove',e=>{if(!DR.cur||e.pointerId!==DR.pid)return;const p=drPt(e);if(DR.cur.t==='pen')DR.cur.p.push(p);else DR.cur.b=p;drDraw()});
+const drEnd=e=>{if(!DR.cur||e.pointerId!==DR.pid)return;const s=DR.cur;DR.cur=null;const c=$('#drC'),min=Math.max(c.width,c.height)/150;
+  if(s.t==='pen'||Math.hypot(s.b[0]-s.a[0],s.b[1]-s.a[1])>min)DR.shapes.push(s);drDraw()};
+document.addEventListener('pointerup',drEnd);document.addEventListener('pointercancel',drEnd);
 
 /* ---------- images & plans ---------- */
 function loadImg(u){return new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>no(new Error('img'));i.src=u})}
@@ -745,6 +806,15 @@ document.addEventListener('click',async e=>{
     case 'pdf':{const v=S.visits.find(x=>x.id===id);v&&makePdf(v);break}
     case 'csv':csv();break;
     case 'backup':backup();break;
+    case 'phDraw':openDraw(+t.dataset.i);break;
+    case 'drTool':DR.tool=t.dataset.k;$('#drTxt').hidden=DR.tool!=='text'||!DR.txtPos;drTools();break;
+    case 'drCol':DR.color=t.dataset.k;drTools();break;
+    case 'drW':DR.w=DR.w===2?4:2;drTools();break;
+    case 'drUndo':DR.shapes.pop();drDraw();break;
+    case 'drClear':DR.shapes=[];drDraw();break;
+    case 'drCancel':closeDraw();break;
+    case 'drTxtOk':drAddText();break;
+    case 'drSave':drSave();break;
     case 'login':doAuth('login');break;
     case 'signup':doAuth('signup');break;
     case 'logout':logout();break;
@@ -808,11 +878,12 @@ document.addEventListener('change',e=>{
   else if(id==='eP')edPinText();
   else if(id==='showDone'){S.showDone=t.checked;render()}
 });
-document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;if(!$('#lb').hidden)$('#lb').hidden=true;else if(!$('#ask').hidden)answer(false);else if(!$('#modal').hidden)closeModal()});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='drTxtIn'){e.preventDefault();drAddText();return}if(e.key!=='Escape')return;if(!$('#dr').hidden){closeDraw();return}if(!$('#lb').hidden)$('#lb').hidden=true;else if(!$('#ask').hidden)answer(false);else if(!$('#modal').hidden)closeModal()});
 
 /* ---------- start ---------- */
 if(APP)APP.addListener('backButton',()=>{
-  if(!$('#lb').hidden)$('#lb').hidden=true;
+  if(!$('#dr').hidden)closeDraw();
+  else if(!$('#lb').hidden)$('#lb').hidden=true;
   else if(!$('#ask').hidden)answer(false);
   else if(!$('#modal').hidden)closeModal();
   else if(S.movePin||S.addMode){S.movePin=null;S.addMode=false;render()}
