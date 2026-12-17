@@ -1,0 +1,16 @@
+name: Budzenie bazy
+on:
+  schedule:
+    - cron: '17 6 */3 * *'
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Zapytanie do bazy Supabase (zapobiega uśpieniu)
+        run: |
+          for i in 1 2 3; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" "https://qsxlmflmcvrnozgockxh.supabase.co/rest/v1/docs?select=id&limit=1" \
+              -H "apikey: sb_publishable_A2Iki8gsinyTPV0goyyK6w_oXpH-kLd")
+            echo "Odpowiedź: $code"; [ "$code" = "200" ] && exit 0; sleep 60
+          done

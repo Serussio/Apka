@@ -299,7 +299,7 @@ async function doAuth(kind){
     if(r.error)throw r.error;
     if(kind==='signup'&&!r.data.session)m.textContent='Konto założone. Otwórz e-mail od Supabase i kliknij link potwierdzający, potem wróć tu i kliknij „Zaloguj”.';
     else m.textContent='';
-  }catch(err){m.textContent=/Invalid login/i.test(err.message)?'Zły e-mail lub hasło.':/not confirmed/i.test(err.message)?'Najpierw potwierdź e-mail – kliknij link w wiadomości od Supabase.':/fetch|network/i.test(err.message)?'Brak internetu.':'Błąd: '+err.message}
+  }catch(err){m.textContent=/Invalid login/i.test(err.message)?'Zły e-mail lub hasło.':/not confirmed/i.test(err.message)?'Najpierw potwierdź e-mail – kliknij link w wiadomości od Supabase.':/fetch|network|load failed/i.test(err.message)?(navigator.onLine===false?'Brak internetu – połącz się z siecią i spróbuj ponownie.':'Serwer chwilowo nie odpowiada (mógł się właśnie wybudzać). Spróbuj ponownie za minutę.'):/^5\d\d|5\d\d/.test(String(err.status||''))?'Serwer chwilowo nie odpowiada. Spróbuj ponownie za minutę.':'Błąd: '+err.message}
 }
 async function logout(){
   const n=Object.keys(OUT).length+Object.keys(UPQ).length;
