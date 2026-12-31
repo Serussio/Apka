@@ -228,7 +228,7 @@ function applyRow(row){
   const o={...d,id};if(i>=0&&JSON.stringify(arr[i])===JSON.stringify(o))return false;i<0?arr.push(o):arr[i]=o;return true;
 }
 async function sync(){
-  if(!SB||!USER)return;if(SY.busy){SY.again=true;return}
+  if(!SB||!USER||USER.stale){syncUI();return}if(SY.busy){SY.again=true;return}
   if(navigator.onLine===false){syncUI();return}
   SY.busy=true;syncUI();
   try{
@@ -254,6 +254,7 @@ function syncUI(){
   const el=$('#sync');if(!el)return;if(!SB){el.hidden=true;return}
   const n=Object.keys(OUT).length+Object.keys(UPQ).length;let t,c='';
   if(!USER){t='Nie zalogowano';c='bad'}
+  else if(USER.stale){const n2=n?` (${n} zmian czeka)`:'';t='Zaloguj ponownie'+n2;c='bad'}
   else if(navigator.onLine===false){t=n?`Offline – ${n} zmian czeka`:'Offline';c=n?'warn':''}
   else if(SY.busy)t=n?`Wysyłam (${n})…`:'Synchronizuję…';
   else if(SY.err){t='Błąd synchronizacji – ponów';c='bad'}
@@ -273,13 +274,16 @@ async function onLogin(){
   if(!(await IDB.get('kv',mk))){await migrateAll();await IDB.put('kv',mk,1)}
   render();kick(50);
 }
+let LOGOUT=false;
+function cachedUser(){try{const c=JSON.parse(localStorage.getItem('xr-uid')||'null');return c&&c.id?{...c,stale:true}:null}catch{return null}}
+function openLoginModal(){modal(`<h2>Zaloguj ponownie</h2><p class="note">Twoje dane w telefonie są bezpieczne. Zaloguj się, żeby znowu się synchronizowały.</p><label class="f"><span>E-mail</span><input id="lE" type="email" autocomplete="username"></label><label class="f"><span>Hasło</span><input id="lP" type="password" autocomplete="current-password"></label><p class="note" id="lMsg"></p><div class="mfoot"><button type="button" class="btn ghost" data-act="close">Później</button><button type="button" class="btn red" data-act="login">Zaloguj</button></div>`,true);try{const c=JSON.parse(localStorage.getItem('xr-uid')||'null');if(c&&c.email)$('#lE').value=c.email}catch{}}
 async function initAuth(){
   if(!SB)return;
   try{const{data}=await SB.auth.getSession();USER=data.session?data.session.user:null}catch(e){console.warn(e)}
-  if(!USER&&navigator.onLine===false){try{USER=JSON.parse(localStorage.getItem('xr-uid')||'null')}catch{}}
+  if(!USER)USER=cachedUser();
   SB.auth.onAuthStateChange((ev,s)=>{const u=s&&s.user;
-    if(u&&(!USER||USER.id!==u.id||!USER.aud)){const first=!USER||USER.id!==u.id;USER=u;if(first)onLogin();else kick(50)}
-    else if(!u&&ev==='SIGNED_OUT'){USER=null;render()}});
+    if(u&&(!USER||USER.id!==u.id||!USER.aud)){const first=!USER||USER.id!==u.id;USER=u;if(!$('#modal').hidden&&$('#mbox #lE'))closeModal();if(first)onLogin();else{SY.err='';syncUI();render();kick(50)}}
+    else if(!u&&ev==='SIGNED_OUT'){if(LOGOUT){USER=null;render();return}USER=cachedUser();syncUI();render()}});
   if(USER)onLogin();
   window.addEventListener('online',()=>{syncUI();kick(100)});window.addEventListener('offline',syncUI);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)kick(100)});
@@ -304,7 +308,7 @@ async function doAuth(kind){
 async function logout(){
   const n=Object.keys(OUT).length+Object.keys(UPQ).length;
   if(!await ask(n?`${n} zmian nie zostało jeszcze wysłanych i przepadnie. Wylogować mimo to?`:'Wylogować? Dane z tego urządzenia zostaną usunięte (zostają w chmurze).','Wyloguj'))return;
-  try{await SB.auth.signOut()}catch{}
+  LOGOUT=true;try{await SB.auth.signOut()}catch{}
   try{localStorage.removeItem('xr-uid')}catch{}
   await IDB.clear('kv');await IDB.clear('blobs');location.reload();
 }
@@ -818,7 +822,7 @@ document.addEventListener('click',async e=>{
     case 'login':doAuth('login');break;
     case 'signup':doAuth('signup');break;
     case 'logout':logout();break;
-    case 'syncNow':SY.err='';sync();break;
+    case 'syncNow':if(USER&&USER.stale){openLoginModal();break}SY.err='';sync();break;
   }
 });
 /* ---------- podgląd planu: zoom, przesuwanie, pinezki ---------- */
