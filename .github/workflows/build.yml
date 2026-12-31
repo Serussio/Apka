@@ -29,6 +29,7 @@ jobs:
         run: |
           npx cap add android
           cp -r android-res/* android/app/src/main/res/
+          echo '{"v":${{ github.run_number }}}' > www/version.json
           npx cap sync android
 
       - name: Stały klucz podpisu (aktualizacje bez utraty danych)

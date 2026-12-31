@@ -456,6 +456,7 @@ function vVisits(){
 function vProj(p){
   return `<div class="form">${projFields(p)}<button class="btn red" data-act="saveProj">Zapisz</button>
   ${SB&&USER?`<div class="danger"><h2>Konto</h2><p class="note">Zalogowano jako <b>${esc(USER.email||'')}</b>. Dane synchronizują się automatycznie między komputerem a telefonem.</p><button class="btn ghost" data-act="logout">Wyloguj</button></div>`:''}
+  ${NATIVE?`<div class="danger"><h2>Aplikacja</h2><p class="note">Wersja zainstalowana: <b id="appVer">${APPV?'v'+APPV:'–'}</b>${UPD?` · dostępna: <b>v${UPD.v}</b>`:''}</p><button class="btn ${UPD?'red':'ghost'}" data-act="${UPD?'doUpdate':'checkUpd'}">${UPD?'Zaktualizuj do v'+UPD.v:'Sprawdź aktualizacje'}</button></div>`:''}
   ${vBackup()}
   <div class="danger"><h2>Usuń projekt</h2><p class="note">Usuwa projekt razem z uwagami, wizytami, planami i zdjęciami. Tego nie da się cofnąć.</p><button class="btn ghost" data-act="delProj">Usuń projekt „${esc(p.name)}”</button></div></div>`;
 }
@@ -810,6 +811,8 @@ document.addEventListener('click',async e=>{
     case 'pdf':{const v=S.visits.find(x=>x.id===id);v&&makePdf(v);break}
     case 'csv':csv();break;
     case 'backup':backup();break;
+    case 'checkUpd':checkUpdate(true);break;
+    case 'doUpdate':doUpdate();break;
     case 'phDraw':openDraw(+t.dataset.i);break;
     case 'drTool':DR.tool=t.dataset.k;$('#drTxt').hidden=DR.tool!=='text'||!DR.txtPos;drTools();break;
     case 'drCol':DR.color=t.dataset.k;drTools();break;
@@ -884,6 +887,25 @@ document.addEventListener('change',e=>{
 });
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='drTxtIn'){e.preventDefault();drAddText();return}if(e.key!=='Escape')return;if(!$('#dr').hidden){closeDraw();return}if(!$('#lb').hidden)$('#lb').hidden=true;else if(!$('#ask').hidden)answer(false);else if(!$('#modal').hidden)closeModal()});
 
+/* ---------- aktualizacje aplikacji ---------- */
+let APPV=0,UPD=null;
+const REL='https://api.github.com/repos/Serussio/Apka/releases/latest';
+async function checkUpdate(manual){
+  if(!NATIVE)return;
+  try{
+    if(!APPV){try{APPV=(await (await fetch('version.json',{cache:'no-store'})).json()).v||0}catch{APPV=0}}
+    if(!manual){let last=0;try{last=+localStorage.getItem('xr-updcheck')||0}catch{}if(Date.now()-last<6*3600e3&&!UPD)return}
+    const r=await fetch(REL,{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);
+    const j=await r.json(),v=parseInt(String(j.tag_name||'').replace(/\D/g,''),10),a=(j.assets||[]).find(x=>/\.apk$/i.test(x.name));
+    try{localStorage.setItem('xr-updcheck',String(Date.now()))}catch{}
+    if(v&&a&&APPV&&v>APPV){UPD={v,url:a.browser_download_url};banner('');showUpd()}
+    else{UPD=null;if(manual)toast(APPV?`Masz najnowszą wersję (v${APPV})`:'Nie mogę ustalić wersji aplikacji')}
+    if(S.tab==='projekt')render();
+  }catch(e){console.warn(e);if(manual)toast('Nie mogę sprawdzić aktualizacji – brak połączenia?')}
+}
+function showUpd(){const b=$('#banner');b.innerHTML=`Dostępna nowa wersja aplikacji (v${UPD.v}). <button class="btn sm red" data-act="doUpdate" style="margin-left:8px">Zaktualizuj</button>`;b.hidden=false}
+function doUpdate(){if(!UPD)return;toast('Pobieram aktualizację – po pobraniu stuknij powiadomienie i wybierz „Zainstaluj”. Dane zostaną.',9000);setTimeout(()=>{location.href=UPD.url},600)}
+
 /* ---------- start ---------- */
 if(APP)APP.addListener('backButton',()=>{
   if(!$('#dr').hidden)closeDraw();
@@ -898,6 +920,7 @@ if(APP)APP.addListener('backButton',()=>{
   try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch{}
   try{await loadAll()}catch(e){console.error(e);S.ready=true;banner('Nie mogę otworzyć danych ('+(e.message||e)+').');render()}
   try{await initAuth()}catch(e){console.error(e)}
+  checkUpdate(false);document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkUpdate(false)});
   render();
 })();
 }
